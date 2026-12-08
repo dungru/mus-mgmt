@@ -3,12 +3,8 @@
         "Notes": [
             "MediaTek MT7999 tri-band DUT at 192.168.5.106.",
             "ra0=2.4 GHz (ssid_idx=0), rai0=5 GHz (ssid_idx=1), rax0=6 GHz (ssid_idx=2).",
-            "SECURITY_USED is the DUT baseline; per-mode override comes from",
-            "sta_connect2.py --dut_security at test runtime.",
-            "Replace BSSID_TO_USE with real MACs before first run:",
-            "  hostapd_cli -i ra0  status | grep ^bssid",
-            "  hostapd_cli -i rai0 status | grep ^bssid",
-            "  hostapd_cli -i rax0 status | grep ^bssid"
+            "Chamber View DUT name must match: create_chamberview_dut.py --dut_name MTK7999-AP",
+            "BSSID verified from: hostapd_cli -i ra0/rai0/rax0 status | grep ^bssid"
         ]
     },
     "test_dut": {
@@ -20,23 +16,23 @@
         "wireless_network_dict": {
             "ssid_idx=0": {
                 "ssid_idx":     "0",
-                "SSID_USED":    "MTK-Test-2G",
-                "SSID_PW_USED": "TestPassphrase1234",
-                "BSSID_TO_USE": "xx:xx:xx:xx:xx:xx",
+                "SSID_USED":    "AP_MTK_2G",
+                "SSID_PW_USED": "12345678",
+                "BSSID_TO_USE": "00:0c:43:4c:f8:47",
                 "SECURITY_USED":"wpa2"
             },
             "ssid_idx=1": {
                 "ssid_idx":     "1",
-                "SSID_USED":    "MTK-Test-5G",
-                "SSID_PW_USED": "TestPassphrase1234",
-                "BSSID_TO_USE": "xx:xx:xx:xx:xx:xx",
+                "SSID_USED":    "AP_MTK_5G",
+                "SSID_PW_USED": "12345678",
+                "BSSID_TO_USE": "00:0c:43:4c:f8:48",
                 "SECURITY_USED":"wpa2"
             },
             "ssid_idx=2": {
                 "ssid_idx":     "2",
-                "SSID_USED":    "MTK-Test-6G",
-                "SSID_PW_USED": "TestPassphrase1234",
-                "BSSID_TO_USE": "xx:xx:xx:xx:xx:xx",
+                "SSID_USED":    "AP_MTK_6G",
+                "SSID_PW_USED": "12345678",
+                "BSSID_TO_USE": "00:0c:43:4c:f8:49",
                 "SECURITY_USED":"wpa3"
             }
         }

@@ -24,6 +24,17 @@ class OpenWrtDut(BaseDut):
                 values[key] = value.strip("'")
         return values
 
+    def flush_dhcp_leases(self):
+        """Forget recorded DHCP leases so a repeated suite cannot exhaust the pool.
+
+        dnsmasq receives SIGHUP instead of a restart, so associated clients
+        keep their addresses. The trailing ``true`` keeps the command exiting
+        0 when dnsmasq is not running.
+        """
+        return self.shell(
+            "echo > /tmp/dhcp.leases; kill -HUP $(pidof dnsmasq) 2>/dev/null; true"
+        )
+
     def reboot(self):
         """Schedule a reboot after returning the SSH response to the runner."""
         self.shell("nohup sh -c 'sleep 1; reboot' >/dev/null 2>&1 &")
