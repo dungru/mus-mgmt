@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shlex
 import traceback
 from pathlib import Path
 
@@ -14,9 +13,12 @@ from ansible.module_utils.common.collections import ImmutableDict
 from ansible.utils import display
 
 from apis.ansible import AdHoc
-from apis.lanforge import LanforgeClient
 from apis.dut import create_dut
-from apis.ssh import scp_from, ssh
+from apis.lanforge import (
+    FrameworkSetupError,
+    LanforgeClient,
+    LANforgeRunner,
+)
 from apis.utils import AttrDict
 from functional_tests.on_board_runner import (
     OnBoardFrameworkError,
@@ -26,155 +28,6 @@ from functional_tests.on_board_runner import (
 
 ENVIRONMENTS_DIR = Path(__file__).parent / "environments"
 CANDELA_DIR = Path(__file__).parent / "candela"
-
-_BAND_TO_IDX = {"2g": "0", "5g": "1", "6g": "2"}
-
-
-class FrameworkSetupError(RuntimeError):
-    """A controller or DUT preparation failure that prevents case execution."""
-
-
-class LANforgeRunError(RuntimeError):
-    """A LANforge py-script returned a non-zero exit code."""
-
-
-class LANforgeRunner:
-    """Run a LANforge py-script on the LANforge server via SSH (BatchMode=yes)."""
-
-    def __init__(self, lf_config: dict, dut_name: str = "", wireless_networks: dict | None = None):
-        self.host = lf_config["host"]
-        self.user = lf_config["user"]
-        self.scripts_path = lf_config["scripts_path"]
-        self.python = lf_config.get("python", "/home/lanforge/scripts/venv-3.11/bin/python3")
-        self._subs: dict[str, str] = {
-            "LF_MGR_IP":      lf_config["host"],
-            "UPSTREAM_PORT":  lf_config["upstream_port"],
-            "REPORT_PATH":    lf_config.get("report_path", "/home/lanforge/lf_reports"),
-            "TEST_RIG":       lf_config.get("test_rig", "LANforge"),
-            "USE_DUT_NAME":   dut_name,
-        }
-        if wireless_networks:
-            for band, idx in _BAND_TO_IDX.items():
-                net = wireless_networks.get(f"ssid_idx={idx}", {})
-                self._subs[f"SSID_{band.upper()}"]   = net.get("SSID_USED", "")
-                self._subs[f"PASSWD_{band.upper()}"] = net.get("SSID_PW_USED", "[BLANK]")
-
-    @property
-    def target(self):
-        return f"{self.user}@{self.host}"
-
-    def _run(self, remote_cmd, attachment_name):
-        result = ssh(self.target, remote_cmd, timeout=720)
-        record = "$ " + shlex.join(result.args) + "\n"
-        record += f"exit_code={result.returncode}\n"
-        record += "--- stdout ---\n" + result.stdout
-        record += "\n--- stderr ---\n" + result.stderr
-        allure.attach(record, attachment_name, allure.attachment_type.TEXT)
-        return result
-
-    def cleanup_stations(self) -> None:
-        """Remove every LANforge station, CX and endpoint (full sanitize).
-
-        DUT-side cleanup is a DUT responsibility (``OpenWrtDut`` methods) and
-        is not done here: the runner only knows the LANforge server.
-        """
-        result = ssh(
-            self.target,
-            f"cd {self.scripts_path} && {self.python} lf_cleanup.py --mgr {self.host} --sanitize",
-            timeout=120,
-        )
-        allure.attach(
-            result.stdout + result.stderr,
-            "LANforge sanitize",
-            allure.attachment_type.TEXT,
-        )
-        if result.returncode != 0:
-            raise FrameworkSetupError(
-                f"LANforge sanitize failed (rc={result.returncode}): {result.stderr}"
-            )
-
-    def run_suite_entry(self, entry: dict) -> None:
-        """Execute one test_suites entry; raise LANforgeRunError on non-zero exit."""
-        if entry.get("enabled", "TRUE") == "FALSE":
-            return  # band disabled in JSON; continue band loop
-
-        script = entry["command"]
-        args_str = " ".join(entry.get("args_list", []))
-        for placeholder, value in self._subs.items():
-            args_str = args_str.replace(placeholder, value)
-
-        remote_cmd = f"cd {self.scripts_path} && {self.python} {script} {args_str}"
-        result = self._run(remote_cmd, "LANforge test command")
-        allure.attach(result.stdout, "LANforge stdout", allure.attachment_type.TEXT)
-
-        # Pull back result JSON if lf_station_connect_kpi.py was used
-        kpi_result = self._fetch_kpi_result(args_str)
-
-        if kpi_result is not None:
-            # lf_station_connect_kpi.py exits 1 on KPI threshold failure;
-            # let _assert_kpi produce the descriptive pytest.fail message.
-            self._assert_kpi(kpi_result)
-        elif result.returncode != 0:
-            raise LANforgeRunError(
-                f"{script} failed (rc={result.returncode})"
-            )
-
-    def _fetch_kpi_result(self, args_str: str) -> dict | None:
-        """SCP the result JSON from LANforge server; return parsed dict or None."""
-        import re, tempfile, os
-        m = re.search(r"--result_json\s+(\S+)", args_str)
-        if not m:
-            return None
-        remote_json = m.group(1)
-        with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp:
-            tmp_path = tmp.name
-        try:
-            cp = scp_from(self.target, remote_json, tmp_path, timeout=30)
-            if cp.returncode != 0:
-                allure.attach(
-                    f"SCP of {remote_json} failed: {cp.stderr}",
-                    "KPI result fetch error",
-                    allure.attachment_type.TEXT,
-                )
-                return None
-            with open(tmp_path) as f:
-                data = json.load(f)
-            allure.attach(
-                json.dumps(data, indent=2),
-                "LANforge KPI result",
-                allure.attachment_type.JSON,
-            )
-            return data
-        except Exception as exc:
-            allure.attach(str(exc), "KPI result parse error", allure.attachment_type.TEXT)
-            return None
-        finally:
-            os.unlink(tmp_path)
-
-    def _assert_kpi(self, kpi: dict) -> None:
-        """Assert KPI thresholds; pytest.fail with a detailed message on breach."""
-        failures = []
-        pct      = kpi.get("success_pct", 0)
-        mean     = kpi.get("mean_connect_time_s")
-        cfg      = kpi.get("config", {})
-        min_pct  = cfg.get("min_success_pct", 100)
-        max_time = cfg.get("max_connect_time_s", 2.0)
-        succeeded     = kpi.get("succeeded")
-        total_stations = kpi.get("total_stations")
-
-        if not kpi.get("kpi_assoc_pass", False):
-            failures.append(
-                f"Association success {pct}% < required {min_pct}%"
-                f" ({succeeded}/{total_stations} stations got IP)"
-            )
-        if not kpi.get("kpi_time_pass", False):
-            failures.append(
-                f"Mean connect time {mean}s > threshold {max_time}s"
-            )
-        if failures:
-            import pytest as _pytest
-            msg = "LANforge KPI failure:" + chr(10) + chr(10).join(failures)
-            _pytest.fail(msg, pytrace=False)
 
 
 def pytest_addoption(parser):
@@ -304,20 +157,6 @@ def lanforge(request, adhoc):
     dut_name = test_dut.get("USE_DUT_NAME", "")
     wireless_networks = test_dut.get("wireless_network_dict", {})
 
-    with allure.step(f"Framework setup: verify LANforge SSH (DUT={dut_name})"):
-        scripts_path = lf_config["scripts_path"]
-        user = lf_config["user"]
-        host = lf_config["host"]
-        check = ssh(
-            f"{user}@{host}",
-            f"test -f {scripts_path}/test_ip_connection.py && echo ok",
-            timeout=30,
-        )
-        if check.returncode != 0 or "ok" not in check.stdout:
-            raise FrameworkSetupError(
-                f"LANforge SSH health check failed (rc={check.returncode}): {check.stderr}"
-            )
-
     runner = LANforgeRunner(lf_config, dut_name=dut_name, wireless_networks=wireless_networks)
     runner.lf = LanforgeClient(
         host=lf_config["host"],
@@ -325,6 +164,9 @@ def lanforge(request, adhoc):
         shelf=lf_config.get("shelf", 1),
         resource=lf_config.get("resource", 1),
     )
+
+    with allure.step(f"Framework setup: verify LANforge SSH (DUT={dut_name})"):
+        runner.check_health()
 
     with allure.step("Framework setup: clean up LANforge virtual stations"):
         runner.cleanup_stations()
