@@ -1,0 +1,78 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "sw8-mgmt protocol_tests 執行流程",
+    "locale": "zh-TW",
+    "quality_profile": "showcase",
+    "output": ".archify/workflow-protocol-tests-20261207-112307/protocol-tests-flow.html",
+    "legend": {
+      "entries": {
+        "frontend": { "label": "入口指令" },
+        "database": { "label": "設定檔" },
+        "backend": { "label": "Fixture 步驟 (Setup)" },
+        "security": { "label": "Teardown / 還原" },
+        "messagebus": { "label": "測試函式" },
+        "external": { "label": "實體設備" }
+      }
+    }
+  },
+  "lanes": [
+    { "id": "cli", "label": "啟動" },
+    { "id": "equip", "label": "設備與設定" },
+    { "id": "session", "label": "Session 級 (topo)" },
+    { "id": "module", "label": "Module 級 (每個 test 檔)" },
+    { "id": "test", "label": "Test 函式" }
+  ],
+  "phases": [
+    { "id": "p_cfg", "label": "讀設定", "fromCol": 0, "toCol": 1 },
+    { "id": "p_session", "label": "Session Setup", "fromCol": 2, "toCol": 3, "variant": "emphasis" },
+    { "id": "p_module", "label": "Module 迴圈 / 收尾", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "groups": [
+    { "id": "g_loop", "label": "每個 test 檔重複一次", "lane": "module", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "mainPath": ["make_test", "yaml", "session_setup", "tg_init", "module_setup", "tests", "module_td", "tg_td"],
+  "nodes": [
+    { "id": "make_test", "lane": "cli", "col": 0, "type": "frontend", "label": "make test", "sublabel": "ENV=dut22 TESTCASE=...", "width": 140 },
+    { "id": "yaml", "lane": "equip", "col": 1, "type": "database", "label": "environments/*.yml", "sublabel": "hosts · port_map · TG", "width": 140 },
+    { "id": "dut", "lane": "equip", "col": 2, "type": "external", "label": "DUT (SONiC)", "sublabel": "dut1 … dutN", "width": 120 },
+    { "id": "ixia", "lane": "equip", "col": 3, "type": "external", "label": "IXIA TG", "sublabel": "pg101 … 埠", "width": 120 },
+    { "id": "session_setup", "lane": "session", "col": 2, "type": "backend", "label": "建 Dut + 還原", "sublabel": "factory_reset → is_ready", "width": 140 },
+    { "id": "tg_init", "lane": "session", "col": 3, "type": "backend", "label": "建 TG + 版本檢查", "sublabel": "check_dut_env 須一致", "width": 140 },
+    { "id": "tg_td", "lane": "session", "col": 5, "type": "security", "label": "tg.teardown()", "sublabel": "stop_all 並清空 config", "width": 140 },
+    { "id": "module_setup", "lane": "module", "col": 4, "type": "backend", "label": "duts_marker + init_tg", "sublabel": "取 N 台、關 feature、TG clear", "width": 150 },
+    { "id": "module_td", "lane": "module", "col": 5, "type": "security", "label": "factory_reset", "sublabel": "最後一檔略過", "width": 140 },
+    { "id": "tests", "lane": "test", "col": 5, "type": "messagebus", "label": "test_a → test_b …", "sublabel": "依序執行，共用狀態", "width": 140 }
+  ],
+  "edges": [
+    { "id": "e_env", "from": "make_test", "to": "yaml", "label": "--environment", "variant": "default" },
+    { "id": "e_session", "from": "yaml", "to": "session_setup", "variant": "emphasis" },
+    { "id": "e_reset_dut", "from": "session_setup", "to": "dut", "label": "config reload", "variant": "dashed", "role": "async" },
+    { "id": "e_tg", "from": "session_setup", "to": "tg_init", "variant": "emphasis" },
+    { "id": "e_ixia", "from": "tg_init", "to": "ixia", "label": "連線", "variant": "dashed", "role": "async" },
+    { "id": "e_module", "from": "tg_init", "to": "module_setup", "variant": "emphasis" },
+    { "id": "e_tests", "from": "module_setup", "to": "tests", "variant": "emphasis" },
+    { "id": "e_module_td", "from": "tests", "to": "module_td", "label": "檔案結束", "variant": "security" },
+    { "id": "e_next", "from": "module_td", "to": "module_setup", "label": "下一個檔案", "variant": "dashed", "role": "return" },
+    { "id": "e_end", "from": "module_td", "to": "tg_td", "label": "全部結束", "variant": "security" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "還原粒度",
+      "items": [
+        "DUT 還原以「檔案」為單位，不是每個 test",
+        "同檔內 test_a、test_b 有順序依賴並共用狀態"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "略過旗標",
+      "items": [
+        "--skip_dut_init：不還原 DUT",
+        "--skip_tg_init / --skip_tg_teardown：不建立、不收尾 IXIA"
+      ]
+    }
+  ]
+}

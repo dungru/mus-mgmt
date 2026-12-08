@@ -55,7 +55,7 @@ ifneq ($(CLINGENV_URL),)
 endif
 test: _find_py clean
 	@set +e; \
-	pushd $(ROOTDIR) > /dev/null; \
+	pushd $(ROOTDIR) > /dev/null; mkdir -p report; \
 	ANSIBLE_CONFIG=$(PWD)/ansible.cfg $(PY) -m pytest $(PYTEST_OPTS); \
 	test_status=$$?; \
 	popd > /dev/null; \

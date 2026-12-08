@@ -8,8 +8,8 @@ GREEN='\033[0;32m'; RED='\033[0;31m'; YELLOW='\033[1;33m'; NC='\033[0m'
 PASS_COUNT=0; FAIL_COUNT=0; SKIP_COUNT=0
 TEST_TO_RUN=1; RESTORE_MODE=always
 TEST_STATUS=ERROR; RESTORE_STATUS=NOT_REQUIRED
-SNAPSHOT_FILE="/tmp/mus-security-state-$$"
-SNAPSHOT_READY=0; MUTATED=0; FINALIZED=0; INTERRUPTED=0
+SNAPSHOT_FILE="/tmp/mus-security-state-1_3"
+SNAPSHOT_READY=0; MUTATED=0; FINALIZED=0; INTERRUPTED=0; RESTORE_ONLY=0
 
 # ra0=2.4G, rai0=5G, rax0=6G
 # 6 GHz (Wi-Fi 6E/7) only supports WPA3/SAE and OWE; WPA2/Open not allowed.
@@ -168,7 +168,7 @@ finalize() {
             restore_dut_state && RESTORE_STATUS=PASS || { RESTORE_STATUS=FAIL; final=3; }
         fi
     fi
-    rm -f "$SNAPSHOT_FILE"
+    [ "$RESTORE_STATUS" = "PRESERVED" ] || rm -f "$SNAPSHOT_FILE"
     emit_result
     exit "$final"
 }
@@ -201,7 +201,7 @@ test2() {
     # WPA2-PSK (CCMP), PMF optional (2.4G and 5G only; 6G requires WPA3)
     info "Applying WPA2-PSK on 2.4G and 5G bands"
     info "6G (rax0) is skipped: Wi-Fi 6E/7 mandates WPA3 on 6 GHz"
-    apply_security_mode "psk2" "TestPassphrase1234" "1" "$BANDS_2G4_5G" || { fail "Failed to apply WPA2-PSK"; return; }
+    apply_security_mode "psk2" "12345678" "1" "$BANDS_2G4_5G" || { fail "Failed to apply WPA2-PSK"; return; }
     for iface in $BANDS_2G4_5G; do
         verify_interface_up "$iface"
         verify_uci_encryption "$iface" "psk2"
@@ -220,7 +220,7 @@ test2() {
 test3() {
     # WPA3-SAE H2E, PMF required
     info "Applying WPA3-SAE (H2E) on all bands"
-    apply_security_mode "sae" "TestPassphrase1234" "2" || { fail "Failed to apply WPA3-SAE"; return; }
+    apply_security_mode "sae" "12345678" "2" || { fail "Failed to apply WPA3-SAE"; return; }
     for iface in $BANDS; do
         verify_interface_up "$iface"
         verify_uci_encryption "$iface" "sae"
@@ -246,7 +246,7 @@ test3() {
 test4() {
     # WPA2/WPA3 Transition (sae-compat = PSK + SAE simultaneously), PMF optional
     info "Applying WPA2/WPA3 Transition (sae-compat) on all bands"
-    apply_security_mode "sae-compat" "TestPassphrase1234" "1" || { fail "Failed to apply WPA2/WPA3 Transition"; return; }
+    apply_security_mode "sae-compat" "12345678" "1" || { fail "Failed to apply WPA2/WPA3 Transition"; return; }
     for iface in $BANDS; do
         verify_interface_up "$iface"
         verify_uci_encryption "$iface" "sae-compat"
@@ -310,6 +310,13 @@ test6() {
     info "Applying OWE on all bands"
     apply_security_mode "owe" "" "2" || { fail "Failed to apply OWE"; return; }
     for iface in $BANDS; do
+        uci set "wireless.${iface}.rekey_meth=DISABLE" 2>/dev/null
+    done
+    uci commit wireless 2>/dev/null
+    wifi restart >/dev/null 2>&1
+    info "Waiting 25 s after rekey_meth=DISABLE..."
+    sleep 25
+    for iface in $BANDS; do
         verify_interface_up "$iface"
         verify_uci_encryption "$iface" "owe"
         verify_auth_mode "$iface" "OWE"
@@ -337,17 +344,29 @@ main() {
                 printf '5. WPA3-Enterprise 802.1X/RADIUS (PMF required)\n'
                 printf '6. OWE Opportunistic Wireless Encryption (PMF required)\n'
                 exit 0 ;;
+            --restore-only) RESTORE_ONLY=1 ;;
             -h) usage 0 ;;
             *) usage 4 ;;
         esac
         shift
     done
 
-    case "$TEST_TO_RUN" in 1|2|3|4|5|6) ;; *) usage 4 ;; esac
-    case "$RESTORE_MODE" in always|on-success|never) ;; *) usage 4 ;; esac
+    if [ "$RESTORE_ONLY" -eq 0 ]; then
+        case "$TEST_TO_RUN" in 1|2|3|4|5|6) ;; *) usage 4 ;; esac
+        case "$RESTORE_MODE" in always|on-success|never) ;; *) usage 4 ;; esac
+    fi
 
     trap on_exit EXIT
     trap on_signal HUP INT TERM
+
+
+    if [ "$RESTORE_ONLY" -eq 1 ]; then
+        [ -f "$SNAPSHOT_FILE" ] || { info "No snapshot at $SNAPSHOT_FILE"; exit 2; }
+        SNAPSHOT_READY=1
+        MUTATED=1
+        FINALIZED=1
+        restore_dut_state && exit 0 || exit 3
+    fi
 
     [ "$(id -u)" -eq 0 ] || { info 'Must run as root'; exit 2; }
     command -v uci          >/dev/null 2>&1 || { info 'uci is required';          exit 2; }

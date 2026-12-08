@@ -5,10 +5,12 @@ topology:
       host: "192.168.5.5"
       port: 8080
       user: "lanforge"
-      scripts_path: "/home/lanforge/LANforgeServer-5.5.2/scripts/py-scripts"
+      scripts_path: "/home/lanforge/scripts/py-scripts"
+      python: "/home/lanforge/scripts/venv-3.11/bin/python3"
       upstream_port: "1.1.eth1"
       resource: 1
       shelf: 1
+      lf_dut_json: "ct_MTK7999_dut.json"
   hosts:
     dut1:
       ansible_host: 192.168.5.106

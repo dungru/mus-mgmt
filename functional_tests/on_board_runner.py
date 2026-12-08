@@ -191,7 +191,7 @@ class OnBoardScriptRunner:
                 f"chmod failed with exit code {chmod.returncode}: {chmod.stderr}"
             )
 
-    def run_case(self, case):
+    def run_case(self, case, restore_mode_override=None):
         remote_command = " ".join(
             [
                 "/bin/sh",
@@ -199,7 +199,7 @@ class OnBoardScriptRunner:
                 "-t",
                 shlex.quote(str(case)),
                 "--restore-mode",
-                self.restore_mode,
+                restore_mode_override or self.restore_mode,
             ]
         )
         run = self._run(
@@ -253,6 +253,31 @@ class OnBoardScriptRunner:
                 f"exit_code={run.returncode}"
             )
         return result
+
+
+    def run_restore(self):
+        run = self._run(
+            [
+                'ssh',
+                '-o', 'BatchMode=yes',
+                '-o', 'StrictHostKeyChecking=accept-new',
+                self.target,
+                '/bin/sh ' + shlex.quote(self.remote_script) + ' --restore-only',
+            ],
+            'on-board restore command',
+        )
+        allure.attach(run.stdout, 'DUT restore stdout', allure.attachment_type.TEXT)
+        allure.attach(run.stderr, 'DUT restore stderr', allure.attachment_type.TEXT)
+        if run.returncode == 255:
+            raise OnBoardFrameworkError(
+                'SSH transport failed during explicit restore'
+            )
+        if run.returncode == 3:
+            raise OnBoardRestoreError('DUT explicit restore failed (exit 3)')
+        if run.returncode != 0:
+            raise OnBoardRestoreError(
+                f'DUT explicit restore returned unexpected exit code {run.returncode}'
+            )
 
     def remove_script(self):
         remove = self._run(

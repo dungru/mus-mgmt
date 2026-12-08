@@ -1,0 +1,40 @@
+{
+    "ct_Starlink_Gen4_dut": {
+        "Notes": [
+            "Starlink Gen4 DUT (45-STARLINK).",
+            "Chamber View DUT name: Starkink-Gen4 (pre-existing in LANforge).",
+            "ssid_idx=0: 2.4G, ssid_idx=1: 5G, ssid_idx=2: MLO (45-STARLINK-Gen4-MLO).",
+            "Used for LANforge connectivity validation when MT7999 DUT is unavailable."
+        ]
+    },
+    "test_dut": {
+        "USE_DUT_NAME":  "Starkink-Gen4",
+        "DUT_SET_NAME":  "DUT_NAME Starkink-Gen4",
+        "DUT_HW":        "Starlink Gen4",
+        "DUT_SW":        "1.0.0",
+        "DUT_SERIAL":    "starlink-gen4",
+        "wireless_network_dict": {
+            "ssid_idx=0": {
+                "ssid_idx":     "0",
+                "SSID_USED":    "45-STARLINK",
+                "SSID_PW_USED": "12345678",
+                "BSSID_TO_USE": "00:00:00:00:00:00",
+                "SECURITY_USED":"wpa2"
+            },
+            "ssid_idx=1": {
+                "ssid_idx":     "1",
+                "SSID_USED":    "45-STARLINK",
+                "SSID_PW_USED": "12345678",
+                "BSSID_TO_USE": "00:00:00:00:00:00",
+                "SECURITY_USED":"wpa2"
+            },
+            "ssid_idx=2": {
+                "ssid_idx":     "2",
+                "SSID_USED":    "45-STARLINK-Gen4-MLO",
+                "SSID_PW_USED": "12345678",
+                "BSSID_TO_USE": "00:00:00:00:00:00",
+                "SECURITY_USED":"wpa3"
+            }
+        }
+    }
+}
