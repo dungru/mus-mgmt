@@ -42,3 +42,19 @@ def scp_from(
         text=True,
         timeout=timeout,
     )
+
+
+def scp_to(
+    target: str, local_path, remote_path: str, *, timeout: float = 60
+) -> subprocess.CompletedProcess:
+    """Copy ``local_path`` on the controller to ``remote_path`` on ``target``.
+
+    Uses ``-O`` (legacy SCP protocol) for the same reason as scp_from; the
+    OpenWrt dropbear server lacks SFTP support.
+    """
+    return subprocess.run(
+        ["scp", "-O", *_SSH_OPTS, str(local_path), f"{target}:{remote_path}"],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
